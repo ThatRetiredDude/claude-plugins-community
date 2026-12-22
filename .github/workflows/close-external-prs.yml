@@ -12,7 +12,7 @@ jobs:
   close:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/github-script@v7
+      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         with:
           script: |
             const author = context.payload.pull_request.user.login;
@@ -31,18 +31,32 @@ jobs:
               return;
             }
 
-            const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              username: author,
-            });
+            let permission = 'none';
+            try {
+              const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                username: author,
+              });
+              permission = data.permission;
+            } catch (err) {
+              console.log(`Permission lookup failed for ${author}: ${err.message}`);
+            }
 
-            if (['admin', 'write'].includes(data.permission)) {
-              console.log(`${author} has ${data.permission} access — allowing PR`);
+            if (['admin', 'write'].includes(permission)) {
+              console.log(`${author} has ${permission} access — allowing PR`);
               return;
             }
 
-            console.log(`${author} has ${data.permission} access — closing PR`);
+            // Close first so a failed comment cannot leave the PR open.
+            console.log(`${author} has ${permission} access — closing PR`);
+
+            await github.rest.pulls.update({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.payload.pull_request.number,
+              state: 'closed',
+            });
 
             await github.rest.issues.createComment({
               owner: context.repo.owner,
@@ -53,11 +67,4 @@ jobs:
                 ``,
                 `To submit a plugin to the community marketplace, use [clau.de/plugin-directory-submission](https://clau.de/plugin-directory-submission).`,
               ].join('\n'),
-            });
-
-            await github.rest.pulls.update({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: context.payload.pull_request.number,
-              state: 'closed',
             });
